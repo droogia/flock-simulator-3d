@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FLOCK 3D // boids simulator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --bg:#0a0a0a;
+    --panel:#0f120f;
+    --acid:#39ff14;
+    --acid-dim:#1e8c0c;
+    --acid-faint:#0f4a08;
+    --text:#c8ffc0;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background:var(--bg); font-family:'Consolas','Courier New',monospace;
+    color:var(--text);
+  }
+  canvas{display:block;}
+
+  #hud{
+    position:fixed; top:10px; left:10px;
+    font-size:11px; color:var(--acid-dim);
+    text-shadow:0 0 4px var(--acid-faint);
+    pointer-events:none;
+    letter-spacing:0.5px;
+  }
+  #hud b{color:var(--acid); text-shadow:0 0 6px var(--acid);}
+
+  #toggleBtn{
+    position:fixed; top:10px; right:10px;
+    background:var(--panel); border:1px solid var(--acid-dim);
+    color:var(--acid); font-family:inherit; font-size:12px;
+    padding:6px 12px; cursor:pointer; z-index:20;
+    letter-spacing:1px; text-transform:uppercase;
+  }
+  #toggleBtn:hover{ background:var(--acid-faint); box-shadow:0 0 10px var(--acid-dim); }
+
+  #panel{
+    position:fixed; top:0; right:0; height:100%; width:280px;
+    background:var(--panel); border-left:1px solid var(--acid-dim);
+    padding:50px 18px 18px 18px; z-index:10;
+    transform:translateX(100%); transition:transform 0.25s ease;
+    overflow-y:auto;
+    box-shadow:-10px 0 30px rgba(0,0,0,0.6);
+  }
+  #panel.open{ transform:translateX(0); }
+
+  #panel h2{
+    margin:0 0 14px 0; font-size:14px; letter-spacing:2px;
+    color:var(--acid); text-shadow:0 0 8px var(--acid);
+    border-bottom:1px solid var(--acid-faint); padding-bottom:8px;
+  }
+  .group{ margin-bottom:16px; }
+  .row{
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:11px; margin-bottom:4px; color:var(--text);
+  }
+  .row span.val{ color:var(--acid); }
+  input[type=range]{
+    width:100%; -webkit-appearance:none; height:3px;
+    background:var(--acid-faint); outline:none; margin:4px 0 12px 0;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:11px; height:11px; border-radius:50%;
+    background:var(--acid); box-shadow:0 0 6px var(--acid); cursor:pointer;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:11px; height:11px; border-radius:50%; border:none;
+    background:var(--acid); box-shadow:0 0 6px var(--acid); cursor:pointer;
+  }
+  select, .btn{
+    width:100%; background:#111; color:var(--acid); border:1px solid var(--acid-dim);
+    font-family:inherit; font-size:11px; padding:6px; margin-top:4px; cursor:pointer;
+  }
+  .btn:hover, select:hover{ background:var(--acid-faint); }
+  .btnRow{ display:flex; gap:6px; }
+  .btnRow .btn{ flex:1; }
+  .checkboxRow{ display:flex; align-items:center; gap:8px; font-size:11px; margin-bottom:10px; }
+  .checkboxRow input{ accent-color: var(--acid); }
+  .hint{ font-size:10px; color:var(--acid-dim); margin-top:-8px; margin-bottom:14px; line-height:1.4; }
+
+  #loading{
+    position:fixed; inset:0; background:#0a0a0a; z-index:100;
+    display:flex; align-items:center; justify-content:center;
+    color:var(--acid); font-size:13px; letter-spacing:2px;
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">LOADING THREE.JS ENGINE...</div>
+
+<div id="hud">
+  BOIDS: <b id="hudCount">0</b> &nbsp;|&nbsp; FPS: <b id="hudFps">0</b>
+  <br>drag: orbit camera &nbsp; scroll: zoom &nbsp; click (no drag): place attractor &nbsp; space: pause
+</div>
+
+<button id="toggleBtn">⚙ Controls</button>
+
+<div id="panel">
+  <h2>FLOCK CONTROL 3D</h2>
+
+  <div class="group">
+    <div class="row">Boid count <span class="val" id="vCount">200</span></div>
+    <input type="range" id="rCount" min="10" max="1500" step="10" value="200">
+  </div>
+
+  <div class="group">
+    <div class="row">Separation <span class="val" id="vSep">1.5</span></div>
+    <input type="range" id="rSep" min="0" max="4" step="0.05" value="1.5">
+
+    <div class="row">Alignment <span class="val" id="vAli">1.0</span></div>
+    <input type="range" id="rAli" min="0" max="4" step="0.05" value="1.0">
+
+    <div class="row">Cohesion <span class="val" id="vCoh">1.0</span></div>
+    <input type="range" id="rCoh" min="0" max="4" step="0.05" value="1.0">
+
+    <div class="row">Perception radius <span class="val" id="vPer">28</span></div>
+    <input type="range" id="rPer" min="5" max="80" step="1" value="28">
+  </div>
+
+  <div class="group">
+    <div class="row">Max speed <span class="val" id="vSpd">0.9</span></div>
+    <input type="range" id="rSpd" min="0.1" max="3" step="0.05" value="0.9">
+
+    <div class="row">Max force <span class="val" id="vFor">0.03</span></div>
+    <input type="range" id="rFor" min="0.005" max="0.15" step="0.005" value="0.03">
+  </div>
+
+  <div class="group">
+    <div class="row">Bounds size <span class="val" id="vBounds">120</span></div>
+    <input type="range" id="rBounds" min="40" max="250" step="5" value="120">
+
+    <div class="row">Attractor force <span class="val" id="vAttr">0.7</span></div>
+    <input type="range" id="rAttr" min="0" max="2" step="0.05" value="0.7">
+  </div>
+
+  <div class="group">
+    <div class="checkboxRow">
+      <input type="checkbox" id="cBoundsBox" checked>
+      <label for="cBoundsBox">Show bounds box</label>
+    </div>
+    <div class="checkboxRow">
+      <input type="checkbox" id="cAutoRotate">
+      <label for="cAutoRotate">Auto-rotate camera</label>
+    </div>
+  </div>
+
+  <div class="group">
+    <div class="row">Color mode</div>
+    <select id="sColor">
+      <option value="acid">Acid green</option>
+      <option value="rainbow">Hue cycle</option>
+      <option value="speed">Color by speed</option>
+      <option value="depth">Color by depth</option>
+    </select>
+  </div>
+
+  <div class="group btnRow">
+    <button class="btn" id="btnReset">Reset</button>
+    <button class="btn" id="btnPause">Pause</button>
+  </div>
+  <div class="group btnRow">
+    <button class="btn" id="btnClearAttr">Clear attractor</button>
+  </div>
+
+  <div class="hint">Presets swap weights instantly.</div>
+  <div class="group btnRow">
+    <button class="btn" id="pFlock">Flock</button>
+    <button class="btn" id="pSchool">Fish School</button>
+    <button class="btn" id="pChaos">Chaos</button>
+  </div>
+</div>
+
+<script>
+window.addEventListener('load', init);
+
+function init(){
+  if(typeof THREE === 'undefined'){
+    document.getElementById('loading').textContent = 'FAILED TO LOAD THREE.JS — check network/CDN access.';
+    return;
+  }
+  document.getElementById('loading').style.display = 'none';
+
+  const $ = id => document.getElementById(id);
+
+  // ---------- params ----------
+  const P = {
+    count: 200,
+    sep: 1.5,
+    ali: 1.0,
+    coh: 1.0,
+    perception: 28,
+    maxSpeed: 0.9,
+    maxForce: 0.03,
+    bounds: 120,
+    attractForce: 0.7,
+    colorMode: 'acid',
+    showBoundsBox: true,
+    autoRotate: false
+  };
+  let paused = false;
+
+  // ---------- renderer / scene / camera ----------
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0a0a0a, 0.0032);
+
+  const camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 3000);
+
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false });
+  renderer.setClearColor(0x0a0a0a, 1);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  // lights
+  scene.add(new THREE.AmbientLight(0x224422, 1.1));
+  const key = new THREE.PointLight(0x66ff44, 1.4, 0, 2);
+  key.position.set(80,120,80);
+  scene.add(key);
+  const rim = new THREE.PointLight(0x113311, 0.8, 0, 2);
+  rim.position.set(-100,-60,-100);
+  scene.add(rim);
+
+  // grid floor for spatial reference
+  const grid = new THREE.GridHelper(400, 40, 0x1e8c0c, 0x0f4a08);
+  grid.position.y = -P.bounds;
+  scene.add(grid);
+
+  // bounds box
+  let boundsBox;
+  function rebuildBoundsBox(){
+    if(boundsBox){ scene.remove(boundsBox); boundsBox.geometry.dispose(); boundsBox.material.dispose(); }
+    const geo = new THREE.BoxGeometry(P.bounds*2, P.bounds*2, P.bounds*2);
+    const edges = new THREE.EdgesGeometry(geo);
+    boundsBox = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color:0x1e8c0c, transparent:true, opacity:0.5 }));
+    boundsBox.visible = P.showBoundsBox;
+    scene.add(boundsBox);
+    grid.position.y = -P.bounds;
+  }
+  rebuildBoundsBox();
+
+  // attractor marker
+  const attractorGeo = new THREE.SphereGeometry(2.2, 12, 12);
+  const attractorMat = new THREE.MeshBasicMaterial({ color:0x39ff14, transparent:true, opacity:0.85 });
+  const attractorMesh = new THREE.Mesh(attractorGeo, attractorMat);
+  attractorMesh.visible = false;
+  scene.add(attractorMesh);
+  let attractor = null; // THREE.Vector3 or null
+
+  // ---------- boid instanced mesh ----------
+  const coneGeo = new THREE.ConeGeometry(0.8, 3.2, 6);
+  coneGeo.rotateX(Math.PI/2); // point cone along +Z
+  const boidMat = new THREE.MeshStandardMaterial({
+    color: 0x39ff14, emissive: 0x0e5c08, emissiveIntensity: 0.9,
+    roughness:0.4, metalness:0.2
+  });
+  let instMesh = new THREE.InstancedMesh(coneGeo, boidMat, P.count);
+  instMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(P.count*3), 3);
+  scene.add(instMesh);
+
+  const dummy = new THREE.Object3D();
+  const colorObj = new THREE.Color();
+
+  // ---------- boid data (typed arrays for speed) ----------
+  let N = P.count;
+  let pos, vel, hue;
+
+  function allocateBoids(n){
+    N = n;
+    pos = new Float32Array(n*3);
+    vel = new Float32Array(n*3);
+    hue = new Float32Array(n);
+    const b = P.bounds*0.8;
+    for(let i=0;i<n;i++){
+      pos[i*3]   = (Math.random()*2-1)*b;
+      pos[i*3+1] = (Math.random()*2-1)*b;
+      pos[i*3+2] = (Math.random()*2-1)*b;
+      const theta = Math.random()*Math.PI*2;
+      const phi = Math.acos(Math.random()*2-1);
+      const s = P.maxSpeed*0.5;
+      vel[i*3]   = Math.sin(phi)*Math.cos(theta)*s;
+      vel[i*3+1] = Math.sin(phi)*Math.sin(theta)*s;
+      vel[i*3+2] = Math.cos(phi)*s;
+      hue[i] = Math.random()*360;
+    }
+    if(instMesh){ scene.remove(instMesh); instMesh.geometry.dispose(); }
+    instMesh = new THREE.InstancedMesh(coneGeo, boidMat, n);
+    instMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n*3), 3);
+    scene.add(instMesh);
+  }
+  allocateBoids(P.count);
+
+  // ---------- 3D spatial hash grid ----------
+  class SpatialHash{
+    constructor(cell){ this.cell = cell; this.map = new Map(); }
+    key(x,y,z){ return ((x/this.cell)|0)+'_'+((y/this.cell)|0)+'_'+((z/this.cell)|0); }
+    build(n, pos){
+      this.map.clear();
+      for(let i=0;i<n;i++){
+        const k = this.key(pos[i*3],pos[i*3+1],pos[i*3+2]);
+        let arr = this.map.get(k);
+        if(!arr){ arr=[]; this.map.set(k,arr); }
+        arr.push(i);
+      }
+    }
+    near(x,y,z,r,out){
+      out.length = 0;
+      const c = this.cell;
+      const x0=((x-r)/c)|0, x1=((x+r)/c)|0;
+      const y0=((y-r)/c)|0, y1=((y+r)/c)|0;
+      const z0=((z-r)/c)|0, z1=((z+r)/c)|0;
+      for(let cx=x0; cx<=x1; cx++)
+        for(let cy=y0; cy<=y1; cy++)
+          for(let cz=z0; cz<=z1; cz++){
+            const arr = this.map.get(cx+'_'+cy+'_'+cz);
+            if(arr) for(const idx of arr) out.push(idx);
+          }
+    }
+  }
+  let sHash = new SpatialHash(Math.max(10,P.perception));
+  const neighborBuf = [];
+
+  // ---------- flocking update ----------
+  function updateFlock(){
+    const cellSize = Math.max(10, P.perception);
+    if(sHash.cell !== cellSize) sHash = new SpatialHash(cellSize);
+    sHash.build(N, pos);
+
+    const perc2 = P.perception*P.perception;
+    const sepR = P.perception*0.5;
+    const sepR2 = sepR*sepR;
+    const b = P.bounds;
+    const boundsMargin = b*0.85;
+
+    for(let i=0;i<N;i++){
+      const ix=i*3, iy=i*3+1, iz=i*3+2;
+      const px=pos[ix], py=pos[iy], pz=pos[iz];
+
+      sHash.near(px,py,pz,P.perception,neighborBuf);
+
+      let sepX=0,sepY=0,sepZ=0,sepN=0;
+      let aliX=0,aliY=0,aliZ=0,aliN=0;
+      let cohX=0,cohY=0,cohZ=0,cohN=0;
+
+      for(const j of neighborBuf){
+        if(j===i) continue;
+        const dx = px-pos[j*3], dy = py-pos[j*3+1], dz = pz-pos[j*3+2];
+        const d2 = dx*dx+dy*dy+dz*dz;
+        if(d2 > perc2 || d2 < 1e-6) continue;
+        if(d2 < sepR2){
+          const d = Math.sqrt(d2);
+          sepX += dx/d; sepY += dy/d; sepZ += dz/d; sepN++;
+        }
+        aliX += vel[j*3]; aliY += vel[j*3+1]; aliZ += vel[j*3+2]; aliN++;
+        cohX += pos[j*3]; cohY += pos[j*3+1]; cohZ += pos[j*3+2]; cohN++;
+      }
+
+      let fx=0, fy=0, fz=0;
+      const ms = P.maxSpeed, mf = P.maxForce;
+
+      if(sepN>0){
+        sepX/=sepN; sepY/=sepN; sepZ/=sepN;
+        let m = Math.hypot(sepX,sepY,sepZ)||1;
+        let dx = sepX/m*ms - vel[ix], dy = sepY/m*ms - vel[iy], dz = sepZ/m*ms - vel[iz];
+        let fm = Math.hypot(dx,dy,dz);
+        if(fm>mf){ dx=dx/fm*mf; dy=dy/fm*mf; dz=dz/fm*mf; }
+        fx += dx*P.sep; fy += dy*P.sep; fz += dz*P.sep;
+      }
+      if(aliN>0){
+        aliX/=aliN; aliY/=aliN; aliZ/=aliN;
+        let m = Math.hypot(aliX,aliY,aliZ)||1;
+        let dx = aliX/m*ms - vel[ix], dy = aliY/m*ms - vel[iy], dz = aliZ/m*ms - vel[iz];
+        let fm = Math.hypot(dx,dy,dz);
+        if(fm>mf){ dx=dx/fm*mf; dy=dy/fm*mf; dz=dz/fm*mf; }
+        fx += dx*P.ali; fy += dy*P.ali; fz += dz*P.ali;
+      }
+      if(cohN>0){
+        cohX/=cohN; cohY/=cohN; cohZ/=cohN;
+        let dx = cohX-px, dy = cohY-py, dz = cohZ-pz;
+        let m = Math.hypot(dx,dy,dz)||1;
+        dx = dx/m*ms - vel[ix]; dy = dy/m*ms - vel[iy]; dz = dz/m*ms - vel[iz];
+        let fm = Math.hypot(dx,dy,dz);
+        if(fm>mf){ dx=dx/fm*mf; dy=dy/fm*mf; dz=dz/fm*mf; }
+        fx += dx*P.coh; fy += dy*P.coh; fz += dz*P.coh;
+      }
+
+      // bounds: soft steer back toward center when past margin
+      if(Math.abs(px) > boundsMargin || Math.abs(py) > boundsMargin || Math.abs(pz) > boundsMargin){
+        fx += (-px/b) * mf*3;
+        fy += (-py/b) * mf*3;
+        fz += (-pz/b) * mf*3;
+      }
+
+      // attractor
+      if(attractor){
+        const dx = attractor.x-px, dy = attractor.y-py, dz = attractor.z-pz;
+        const d = Math.hypot(dx,dy,dz)||1;
+        fx += (dx/d) * P.attractForce * 0.05;
+        fy += (dy/d) * P.attractForce * 0.05;
+        fz += (dz/d) * P.attractForce * 0.05;
+      }
+
+      // integrate
+      let nvx = vel[ix]+fx, nvy = vel[iy]+fy, nvz = vel[iz]+fz;
+      const sp = Math.hypot(nvx,nvy,nvz);
+      if(sp > ms){ nvx=nvx/sp*ms; nvy=nvy/sp*ms; nvz=nvz/sp*ms; }
+      const minSp = ms*0.3;
+      if(sp < minSp && sp>1e-5){ nvx=nvx/sp*minSp; nvy=nvy/sp*minSp; nvz=nvz/sp*minSp; }
+      vel[ix]=nvx; vel[iy]=nvy; vel[iz]=nvz;
+
+      pos[ix]+=nvx; pos[iy]+=nvy; pos[iz]+=nvz;
+    }
+  }
+
+  const up = new THREE.Vector3(0,1,0);
+  const dir = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+
+  function render3D(){
+    for(let i=0;i<N;i++){
+      const ix=i*3, iy=i*3+1, iz=i*3+2;
+      dummy.position.set(pos[ix],pos[iy],pos[iz]);
+      dir.set(vel[ix],vel[iy],vel[iz]).normalize();
+      if(dir.lengthSq() > 0.0001){
+        quat.setFromUnitVectors(new THREE.Vector3(0,0,1), dir);
+        dummy.quaternion.copy(quat);
+      }
+      dummy.updateMatrix();
+      instMesh.setMatrixAt(i, dummy.matrix);
+
+      let col;
+      const speed = Math.hypot(vel[ix],vel[iy],vel[iz]);
+      if(P.colorMode==='rainbow'){
+        hue[i] = (hue[i]+0.2)%360;
+        col = colorObj.setHSL(hue[i]/360,0.85,0.55);
+      } else if(P.colorMode==='speed'){
+        const t = Math.min(1,speed/P.maxSpeed);
+        col = colorObj.setRGB(0.1+0.2*t, 0.6+0.4*t, 0.1+0.2*t);
+      } else if(P.colorMode==='depth'){
+        const t = (pos[iz]/P.bounds + 1)/2;
+        col = colorObj.setHSL(0.33 - t*0.15, 0.8, 0.35+0.35*t);
+      } else {
+        col = colorObj.setRGB(0.22,1.0,0.08);
+      }
+      instMesh.setColorAt(i, col);
+    }
+    instMesh.instanceMatrix.needsUpdate = true;
+    if(instMesh.instanceColor) instMesh.instanceColor.needsUpdate = true;
+    instMesh.count = N;
+  }
+
+  // ---------- camera orbit controls (custom, no addons needed) ----------
+  const camState = { theta: Math.PI*0.25, phi: Math.PI*0.35, radius: P.bounds*3.0 };
+  function applyCamera(){
+    const r = camState.radius;
+    camera.position.x = r*Math.sin(camState.phi)*Math.sin(camState.theta);
+    camera.position.y = r*Math.cos(camState.phi);
+    camera.position.z = r*Math.sin(camState.phi)*Math.cos(camState.theta);
+    camera.lookAt(0,0,0);
+  }
+  applyCamera();
+
+  let isDown=false, downX=0, downY=0, moved=false, lastX=0, lastY=0;
+  renderer.domElement.addEventListener('mousedown', e=>{
+    isDown=true; moved=false; downX=lastX=e.clientX; downY=lastY=e.clientY;
+  });
+  window.addEventListener('mousemove', e=>{
+    if(!isDown) return;
+    const dx = e.clientX-lastX, dy = e.clientY-lastY;
+    if(Math.abs(e.clientX-downX)>3 || Math.abs(e.clientY-downY)>3) moved=true;
+    lastX=e.clientX; lastY=e.clientY;
+    camState.theta -= dx*0.006;
+    camState.phi -= dy*0.006;
+    camState.phi = Math.max(0.05, Math.min(Math.PI-0.05, camState.phi));
+    applyCamera();
+  });
+  window.addEventListener('mouseup', e=>{
+    if(isDown && !moved){
+      placeAttractor(e.clientX, e.clientY);
+    }
+    isDown=false;
+  });
+  renderer.domElement.addEventListener('wheel', e=>{
+    e.preventDefault();
+    camState.radius *= (1 + e.deltaY*0.001);
+    camState.radius = Math.max(P.bounds*0.6, Math.min(P.bounds*8, camState.radius));
+    applyCamera();
+  }, {passive:false});
+
+  // touch support (single-finger orbit, pinch zoom)
+  let touchLast=null, pinchDist=null;
+  renderer.domElement.addEventListener('touchstart', e=>{
+    if(e.touches.length===1){ touchLast={x:e.touches[0].clientX,y:e.touches[0].clientY}; }
+    else if(e.touches.length===2){ pinchDist = touchDist(e.touches); }
+  }, {passive:true});
+  renderer.domElement.addEventListener('touchmove', e=>{
+    if(e.touches.length===1 && touchLast){
+      const dx = e.touches[0].clientX-touchLast.x, dy = e.touches[0].clientY-touchLast.y;
+      camState.theta -= dx*0.006; camState.phi -= dy*0.006;
+      camState.phi = Math.max(0.05, Math.min(Math.PI-0.05, camState.phi));
+      touchLast={x:e.touches[0].clientX,y:e.touches[0].clientY};
+      applyCamera();
+    } else if(e.touches.length===2){
+      const d = touchDist(e.touches);
+      if(pinchDist){ camState.radius *= (pinchDist/d); camState.radius = Math.max(P.bounds*0.6, Math.min(P.bounds*8, camState.radius)); applyCamera(); }
+      pinchDist = d;
+    }
+  }, {passive:true});
+  renderer.domElement.addEventListener('touchend', ()=>{ touchLast=null; pinchDist=null; });
+  function touchDist(t){ return Math.hypot(t[0].clientX-t[1].clientX, t[0].clientY-t[1].clientY); }
+
+  // ---------- attractor placement via raycast onto camera-facing plane through origin ----------
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const attractPlane = new THREE.Plane();
+  const planeNormal = new THREE.Vector3();
+
+  function placeAttractor(clientX, clientY){
+    ndc.x = (clientX/window.innerWidth)*2-1;
+    ndc.y = -(clientY/window.innerHeight)*2+1;
+    raycaster.setFromCamera(ndc, camera);
+    planeNormal.copy(camera.position).normalize();
+    attractPlane.setFromNormalAndCoplanarPoint(planeNormal, new THREE.Vector3(0,0,0));
+    const hit = new THREE.Vector3();
+    if(raycaster.ray.intersectPlane(attractPlane, hit)){
+      const b = P.bounds;
+      hit.x = Math.max(-b,Math.min(b,hit.x));
+      hit.y = Math.max(-b,Math.min(b,hit.y));
+      hit.z = Math.max(-b,Math.min(b,hit.z));
+      attractor = hit;
+      attractorMesh.position.copy(hit);
+      attractorMesh.visible = true;
+    }
+  }
+
+  window.addEventListener('keydown', e=>{
+    if(e.code==='Space'){ e.preventDefault(); paused=!paused; $('btnPause').textContent = paused?'Resume':'Pause'; }
+  });
+
+  // ---------- resize ----------
+  window.addEventListener('resize', ()=>{
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ---------- main loop ----------
+  let lastTime = performance.now(), frameCount=0, fpsAccum=0;
+  function animate(now){
+    requestAnimationFrame(animate);
+    const dt = now-lastTime; lastTime=now;
+    frameCount++; fpsAccum+=dt;
+    if(fpsAccum>500){ $('hudFps').textContent = Math.round(frameCount/(fpsAccum/1000)); frameCount=0; fpsAccum=0; }
+
+    if(!paused){
+      updateFlock();
+      render3D();
+      if(P.autoRotate){ camState.theta += 0.0018; applyCamera(); }
+    }
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animate);
+
+  // ---------- UI wiring ----------
+  function bindSlider(rangeId, valId, key, fmt){
+    const r = $(rangeId), v = $(valId);
+    r.addEventListener('input', ()=>{
+      P[key] = parseFloat(r.value);
+      v.textContent = fmt ? fmt(P[key]) : P[key];
+    });
+  }
+  bindSlider('rSep','vSep','sep', x=>x.toFixed(2));
+  bindSlider('rAli','vAli','ali', x=>x.toFixed(2));
+  bindSlider('rCoh','vCoh','coh', x=>x.toFixed(2));
+  bindSlider('rPer','vPer','perception', x=>Math.round(x));
+  bindSlider('rSpd','vSpd','maxSpeed', x=>x.toFixed(2));
+  bindSlider('rFor','vFor','maxForce', x=>x.toFixed(3));
+  bindSlider('rAttr','vAttr','attractForce', x=>x.toFixed(2));
+
+  $('rBounds').addEventListener('input', ()=>{
+    P.bounds = parseFloat($('rBounds').value);
+    $('vBounds').textContent = P.bounds;
+    rebuildBoundsBox();
+  });
+
+  $('rCount').addEventListener('input', ()=>{
+    const n = parseInt($('rCount').value);
+    $('vCount').textContent = n;
+    P.count = n;
+    allocateBoids(n);
+  });
+
+  $('cBoundsBox').addEventListener('change', e=>{ P.showBoundsBox = e.target.checked; boundsBox.visible = P.showBoundsBox; });
+  $('cAutoRotate').addEventListener('change', e=>{ P.autoRotate = e.target.checked; });
+  $('sColor').addEventListener('change', e=>{ P.colorMode = e.target.value; });
+
+  $('btnReset').addEventListener('click', ()=>{ allocateBoids(P.count); });
+  $('btnPause').addEventListener('click', ()=>{ paused=!paused; $('btnPause').textContent = paused?'Resume':'Pause'; });
+  $('btnClearAttr').addEventListener('click', ()=>{ attractor=null; attractorMesh.visible=false; });
+
+  $('toggleBtn').addEventListener('click', ()=>{ $('panel').classList.toggle('open'); });
+
+  function setPreset(sep,ali,coh,per,spd,force){
+    P.sep=sep; P.ali=ali; P.coh=coh; P.perception=per; P.maxSpeed=spd; P.maxForce=force;
+    $('rSep').value=sep; $('vSep').textContent=sep.toFixed(2);
+    $('rAli').value=ali; $('vAli').textContent=ali.toFixed(2);
+    $('rCoh').value=coh; $('vCoh').textContent=coh.toFixed(2);
+    $('rPer').value=per; $('vPer').textContent=per;
+    $('rSpd').value=spd; $('vSpd').textContent=spd.toFixed(2);
+    $('rFor').value=force; $('vFor').textContent=force.toFixed(3);
+  }
+  $('pFlock').addEventListener('click', ()=> setPreset(1.5,1.0,1.0,28,0.9,0.03));
+  $('pSchool').addEventListener('click', ()=> setPreset(2.2,2.0,2.2,22,1.3,0.05));
+  $('pChaos').addEventListener('click', ()=> setPreset(0.4,0.1,0.15,40,2.0,0.09));
+
+  setInterval(()=>{ $('hudCount').textContent = N; }, 300);
+}
+</script>
+</body>
+</html>

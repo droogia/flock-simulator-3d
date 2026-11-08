@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FLOCK 3D // predator &amp; prey</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --bg:#0a0a0a;
+    --panel:#0f120f;
+    --acid:#39ff14;
+    --acid-dim:#1e8c0c;
+    --acid-faint:#0f4a08;
+    --pred:#ff3b1f;
+    --pred-dim:#8c1e0c;
+    --text:#c8ffc0;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+    background:var(--bg); font-family:'Consolas','Courier New',monospace;
+    color:var(--text);
+  }
+  canvas{display:block;}
+
+  #hud{
+    position:fixed; top:10px; left:10px;
+    font-size:11px; color:var(--acid-dim);
+    text-shadow:0 0 4px var(--acid-faint);
+    pointer-events:none;
+    letter-spacing:0.5px;
+  }
+  #hud b{color:var(--acid); text-shadow:0 0 6px var(--acid);}
+  #hud b.pred{color:var(--pred); text-shadow:0 0 6px var(--pred);}
+
+  #toggleBtn{
+    position:fixed; top:10px; right:10px;
+    background:var(--panel); border:1px solid var(--acid-dim);
+    color:var(--acid); font-family:inherit; font-size:12px;
+    padding:6px 12px; cursor:pointer; z-index:20;
+    letter-spacing:1px; text-transform:uppercase;
+  }
+  #toggleBtn:hover{ background:var(--acid-faint); box-shadow:0 0 10px var(--acid-dim); }
+
+  #panel{
+    position:fixed; top:0; right:0; height:100%; width:290px;
+    background:var(--panel); border-left:1px solid var(--acid-dim);
+    padding:50px 18px 18px 18px; z-index:10;
+    transform:translateX(100%); transition:transform 0.25s ease;
+    overflow-y:auto;
+    box-shadow:-10px 0 30px rgba(0,0,0,0.6);
+  }
+  #panel.open{ transform:translateX(0); }
+
+  #panel h2{
+    margin:0 0 14px 0; font-size:14px; letter-spacing:2px;
+    color:var(--acid); text-shadow:0 0 8px var(--acid);
+    border-bottom:1px solid var(--acid-faint); padding-bottom:8px;
+  }
+  #panel h3{
+    margin:18px 0 8px 0; font-size:11px; letter-spacing:1.5px;
+    text-transform:uppercase;
+  }
+  #panel h3.preyLabel{ color:var(--acid); }
+  #panel h3.predLabel{ color:var(--pred); }
+
+  .group{ margin-bottom:16px; }
+  .row{
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:11px; margin-bottom:4px; color:var(--text);
+  }
+  .row span.val{ color:var(--acid); }
+  .row span.val.pred{ color:var(--pred); }
+  input[type=range]{
+    width:100%; -webkit-appearance:none; height:3px;
+    background:var(--acid-faint); outline:none; margin:4px 0 12px 0;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:11px; height:11px; border-radius:50%;
+    background:var(--acid); box-shadow:0 0 6px var(--acid); cursor:pointer;
+  }
+  input[type=range].predSlider::-webkit-slider-thumb{
+    background:var(--pred); box-shadow:0 0 6px var(--pred);
+  }
+  input[type=range]::-moz-range-thumb{
+    width:11px; height:11px; border-radius:50%; border:none;
+    background:var(--acid); box-shadow:0 0 6px var(--acid); cursor:pointer;
+  }
+  input[type=range].predSlider::-moz-range-thumb{ background:var(--pred); }
+
+  select, .btn{
+    width:100%; background:#111; color:var(--acid); border:1px solid var(--acid-dim);
+    font-family:inherit; font-size:11px; padding:6px; margin-top:4px; cursor:pointer;
+  }
+  .btn:hover, select:hover{ background:var(--acid-faint); }
+  .btnRow{ display:flex; gap:6px; }
+  .btnRow .btn{ flex:1; }
+  .checkboxRow{ display:flex; align-items:center; gap:8px; font-size:11px; margin-bottom:10px; }
+  .checkboxRow input{ accent-color: var(--acid); }
+  .hint{ font-size:10px; color:var(--acid-dim); margin-top:-8px; margin-bottom:14px; line-height:1.4; }
+  hr.sep{ border:none; border-top:1px solid var(--acid-faint); margin:16px 0; }
+
+  #loading{
+    position:fixed; inset:0; background:#0a0a0a; z-index:100;
+    display:flex; align-items:center; justify-content:center;
+    color:var(--acid); font-size:13px; letter-spacing:2px;
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">LOADING THREE.JS ENGINE...</div>
+
+<div id="hud">
+  PREY: <b id="hudPrey">0</b> &nbsp;|&nbsp; PREDATORS: <b class="pred" id="hudPred">0</b> &nbsp;|&nbsp; EATEN: <b class="pred" id="hudEaten">0</b> &nbsp;|&nbsp; FPS: <b id="hudFps">0</b>
+  <br>drag: orbit camera &nbsp; scroll: zoom &nbsp; click (no drag): place food attractor &nbsp; space: pause
+</div>
+
+<button id="toggleBtn">⚙ Controls</button>
+
+<div id="panel">
+  <h2>PREDATOR / PREY 3D</h2>
+
+  <h3 class="preyLabel">— Prey —</h3>
+  <div class="group">
+    <div class="row">Prey count <span class="val" id="vCount">220</span></div>
+    <input type="range" id="rCount" min="10" max="1200" step="10" value="220">
+
+    <div class="row">Separation <span class="val" id="vSep">1.5</span></div>
+    <input type="range" id="rSep" min="0" max="4" step="0.05" value="1.5">
+
+    <div class="row">Alignment <span class="val" id="vAli">1.0</span></div>
+    <input type="range" id="rAli" min="0" max="4" step="0.05" value="1.0">
+
+    <div class="row">Cohesion <span class="val" id="vCoh">1.0</span></div>
+    <input type="range" id="rCoh" min="0" max="4" step="0.05" value="1.0">
+
+    <div class="row">Perception radius <span class="val" id="vPer">26</span></div>
+    <input type="range" id="rPer" min="5" max="80" step="1" value="26">
+
+    <div class="row">Max speed <span class="val" id="vSpd">0.9</span></div>
+    <input type="range" id="rSpd" min="0.1" max="3" step="0.05" value="0.9">
+
+    <div class="row">Max force <span class="val" id="vFor">0.03</span></div>
+    <input type="range" id="rFor" min="0.005" max="0.15" step="0.005" value="0.03">
+
+    <div class="row">Fear radius <span class="val" id="vFearR">40</span></div>
+    <input type="range" id="rFearR" min="10" max="100" step="2" value="40">
+
+    <div class="row">Fear strength <span class="val" id="vFearF">2.2</span></div>
+    <input type="range" id="rFearF" min="0" max="6" step="0.1" value="2.2">
+
+    <div class="checkboxRow">
+      <input type="checkbox" id="cPanic" checked>
+      <label for="cPanic">Panic speed boost when fleeing</label>
+    </div>
+  </div>
+
+  <h3 class="predLabel">— Predators —</h3>
+  <div class="group">
+    <div class="row">Predator count <span class="val pred" id="vPredCount">4</span></div>
+    <input type="range" class="predSlider" id="rPredCount" min="0" max="40" step="1" value="4">
+
+    <div class="row">Predator speed <span class="val pred" id="vPredSpd">1.15</span></div>
+    <input type="range" class="predSlider" id="rPredSpd" min="0.2" max="3.5" step="0.05" value="1.15">
+
+    <div class="row">Predator force <span class="val pred" id="vPredFor">0.045</span></div>
+    <input type="range" class="predSlider" id="rPredFor" min="0.01" max="0.2" step="0.005" value="0.045">
+
+    <div class="row">Detection radius <span class="val pred" id="vDetect">70</span></div>
+    <input type="range" class="predSlider" id="rDetect" min="20" max="180" step="5" value="70">
+
+    <div class="row">Capture radius <span class="val pred" id="vCapture">4</span></div>
+    <input type="range" class="predSlider" id="rCapture" min="1" max="15" step="0.5" value="4">
+
+    <div class="row">Pack cohesion <span class="val pred" id="vPredCoh">0.3</span></div>
+    <input type="range" class="predSlider" id="rPredCoh" min="0" max="1.5" step="0.05" value="0.3">
+  </div>
+
+  <hr class="sep">
+
+  <div class="group">
+    <div class="row">Bounds size <span class="val" id="vBounds">120</span></div>
+    <input type="range" id="rBounds" min="40" max="250" step="5" value="120">
+
+    <div class="row">Food attractor force <span class="val" id="vAttr">0.5</span></div>
+    <input type="range" id="rAttr" min="0" max="2" step="0.05" value="0.5">
+  </div>
+
+  <div class="group">
+    <div class="checkboxRow">
+      <input type="checkbox" id="cBoundsBox" checked>
+      <label for="cBoundsBox">Show bounds box</label>
+    </div>
+    <div class="checkboxRow">
+      <input type="checkbox" id="cAutoRotate">
+      <label for="cAutoRotate">Auto-rotate camera</label>
+    </div>
+    <div class="checkboxRow">
+      <input type="checkbox" id="cRespawn" checked>
+      <label for="cRespawn">Respawn eaten prey elsewhere</label>
+    </div>
+  </div>
+
+  <div class="group btnRow">
+    <button class="btn" id="btnReset">Reset</button>
+    <button class="btn" id="btnPause">Pause</button>
+  </div>
+  <div class="group btnRow">
+    <button class="btn" id="btnClearAttr">Clear food</button>
+  </div>
+
+  <div class="hint">Presets swap prey/predator weights instantly.</div>
+  <div class="group btnRow">
+    <button class="btn" id="pBalanced">Balanced</button>
+    <button class="btn" id="pHunt">Wolf Pack</button>
+    <button class="btn" id="pSwarm">Swarm Evade</button>
+  </div>
+</div>
+
+<script>
+window.addEventListener('load', init);
+
+function init(){
+  if(typeof THREE === 'undefined'){
+    document.getElementById('loading').textContent = 'FAILED TO LOAD THREE.JS — check network/CDN access.';
+    return;
+  }
+  document.getElementById('loading').style.display = 'none';
+
+  const $ = id => document.getElementById(id);
+
+  // ---------- params ----------
+  const P = {
+    preyCount: 220,
+    sep: 1.5, ali: 1.0, coh: 1.0, perception: 26,
+    maxSpeed: 0.9, maxForce: 0.03,
+    fearRadius: 40, fearForce: 2.2, panic: true,
+
+    predCount: 4,
+    predSpeed: 1.15, predForce: 0.045,
+    detectRadius: 70, captureRadius: 4, predCohesion: 0.3,
+
+    bounds: 120, attractForce: 0.5,
+    showBoundsBox: true, autoRotate: false, respawn: true
+  };
+  let paused = false;
+  let eatenCount = 0;
+
+  // ---------- renderer / scene / camera ----------
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0a0a0a, 0.0032);
+  const camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 3000);
+  const renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setClearColor(0x0a0a0a, 1);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0x224422, 1.1));
+  const key = new THREE.PointLight(0x66ff44, 1.3, 0, 2); key.position.set(80,120,80); scene.add(key);
+  const rim = new THREE.PointLight(0x552211, 0.9, 0, 2); rim.position.set(-100,-60,-100); scene.add(rim);
+
+  const grid = new THREE.GridHelper(400, 40, 0x1e8c0c, 0x0f4a08);
+  grid.position.y = -P.bounds;
+  scene.add(grid);
+
+  let boundsBox;
+  function rebuildBoundsBox(){
+    if(boundsBox){ scene.remove(boundsBox); boundsBox.geometry.dispose(); boundsBox.material.dispose(); }
+    const geo = new THREE.BoxGeometry(P.bounds*2, P.bounds*2, P.bounds*2);
+    const edges = new THREE.EdgesGeometry(geo);
+    boundsBox = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color:0x1e8c0c, transparent:true, opacity:0.5 }));
+    boundsBox.visible = P.showBoundsBox;
+    scene.add(boundsBox);
+    grid.position.y = -P.bounds;
+  }
+  rebuildBoundsBox();
+
+  // food attractor
+  const attractorMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(2.2,12,12),
+    new THREE.MeshBasicMaterial({ color:0x39ff14, transparent:true, opacity:0.85 })
+  );
+  attractorMesh.visible = false;
+  scene.add(attractorMesh);
+  let attractor = null;
+
+  // ---------- geometries / materials ----------
+  const preyGeo = new THREE.ConeGeometry(0.75, 3.0, 6);
+  preyGeo.rotateX(Math.PI/2);
+  const preyMat = new THREE.MeshStandardMaterial({ color:0x39ff14, emissive:0x0e5c08, emissiveIntensity:0.9, roughness:0.4, metalness:0.2 });
+
+  const predGeo = new THREE.ConeGeometry(1.5, 6.2, 7);
+  predGeo.rotateX(Math.PI/2);
+  const predMat = new THREE.MeshStandardMaterial({ color:0xff3b1f, emissive:0x7a1206, emissiveIntensity:1.0, roughness:0.35, metalness:0.25 });
+
+  let preyMesh = new THREE.InstancedMesh(preyGeo, preyMat, P.preyCount);
+  let predMesh = new THREE.InstancedMesh(predGeo, predMat, Math.max(1,P.predCount));
+  scene.add(preyMesh); scene.add(predMesh);
+
+  const dummy = new THREE.Object3D();
+  const colorObj = new THREE.Color();
+
+  // ---------- data ----------
+  let Nprey, preyPos, preyVel, preyHue;
+  let Npred, predPos, predVel, predTarget; // predTarget[j] = index of targeted prey or -1
+
+  function randInBounds(scale){
+    const b = P.bounds*(scale||0.8);
+    return [(Math.random()*2-1)*b,(Math.random()*2-1)*b,(Math.random()*2-1)*b];
+  }
+  function randVel(speed){
+    const theta = Math.random()*Math.PI*2, phi = Math.acos(Math.random()*2-1), s = speed*0.5;
+    return [Math.sin(phi)*Math.cos(theta)*s, Math.sin(phi)*Math.sin(theta)*s, Math.cos(phi)*s];
+  }
+
+  function allocatePrey(n){
+    Nprey = n;
+    preyPos = new Float32Array(n*3);
+    preyVel = new Float32Array(n*3);
+    preyHue = new Float32Array(n);
+    for(let i=0;i<n;i++){
+      const [x,y,z] = randInBounds(0.8); preyPos[i*3]=x; preyPos[i*3+1]=y; preyPos[i*3+2]=z;
+      const [vx,vy,vz] = randVel(P.maxSpeed); preyVel[i*3]=vx; preyVel[i*3+1]=vy; preyVel[i*3+2]=vz;
+      preyHue[i] = Math.random()*360;
+    }
+    scene.remove(preyMesh); preyMesh.geometry.dispose();
+    preyMesh = new THREE.InstancedMesh(preyGeo, preyMat, n);
+    scene.add(preyMesh);
+  }
+  function allocatePred(n){
+    n = Math.max(0,n);
+    Npred = n;
+    predPos = new Float32Array(n*3);
+    predVel = new Float32Array(n*3);
+    predTarget = new Int32Array(n).fill(-1);
+    for(let j=0;j<n;j++){
+      const [x,y,z] = randInBounds(0.6); predPos[j*3]=x; predPos[j*3+1]=y; predPos[j*3+2]=z;
+      const [vx,vy,vz] = randVel(P.predSpeed); predVel[j*3]=vx; predVel[j*3+1]=vy; predVel[j*3+2]=vz;
+    }
+    scene.remove(predMesh); predMesh.geometry.dispose();
+    predMesh = new THREE.InstancedMesh(predGeo, predMat, Math.max(1,n));
+    scene.add(predMesh);
+  }
+  allocatePrey(P.preyCount);
+  allocatePred(P.predCount);
+
+  // ---------- 3D spatial hash ----------
+  class SpatialHash{
+    constructor(cell){ this.cell = cell; this.map = new Map(); }
+    key(x,y,z){ return ((x/this.cell)|0)+'_'+((y/this.cell)|0)+'_'+((z/this.cell)|0); }
+    build(n,pos){
+      this.map.clear();
+      for(let i=0;i<n;i++){
+        const k=this.key(pos[i*3],pos[i*3+1],pos[i*3+2]);
+        let arr=this.map.get(k); if(!arr){arr=[];this.map.set(k,arr);} arr.push(i);
+      }
+    }
+    near(x,y,z,r,out){
+      out.length=0; const c=this.cell;
+      const x0=((x-r)/c)|0,x1=((x+r)/c)|0,y0=((y-r)/c)|0,y1=((y+r)/c)|0,z0=((z-r)/c)|0,z1=((z+r)/c)|0;
+      for(let cx=x0;cx<=x1;cx++) for(let cy=y0;cy<=y1;cy++) for(let cz=z0;cz<=z1;cz++){
+        const arr=this.map.get(cx+'_'+cy+'_'+cz);
+        if(arr) for(const idx of arr) out.push(idx);
+      }
+    }
+  }
+  let preyHash = new SpatialHash(Math.max(10,P.perception));
+  let predHash = new SpatialHash(Math.max(10,P.detectRadius*0.5));
+  const nbufA = [], nbufB = [];
+
+  function respawnPrey(i){
+    const [x,y,z] = randInBounds(0.85);
+    preyPos[i*3]=x; preyPos[i*3+1]=y; preyPos[i*3+2]=z;
+    const [vx,vy,vz] = randVel(P.maxSpeed);
+    preyVel[i*3]=vx; preyVel[i*3+1]=vy; preyVel[i*3+2]=vz;
+  }
+
+  // ---------- update ----------
+  function updateSim(){
+    const preyCell = Math.max(8,P.perception);
+    if(preyHash.cell !== preyCell) preyHash = new SpatialHash(preyCell);
+    preyHash.build(Nprey, preyPos);
+
+    const predCell = Math.max(8, P.fearRadius);
+    if(predHash.cell !== predCell) predHash = new SpatialHash(predCell);
+    if(Npred>0) predHash.build(Npred, predPos);
+
+    const b = P.bounds, boundsMargin = b*0.85;
+    const perc2 = P.perception*P.perception, sepR = P.perception*0.5, sepR2=sepR*sepR;
+    const fear2 = P.fearRadius*P.fearRadius;
+    const ms = P.maxSpeed, mf = P.maxForce;
+
+    // ---- prey ----
+    for(let i=0;i<Nprey;i++){
+      const ix=i*3, iy=i*3+1, iz=i*3+2;
+      const px=preyPos[ix], py=preyPos[iy], pz=preyPos[iz];
+
+      preyHash.near(px,py,pz,P.perception,nbufA);
+      let sepX=0,sepY=0,sepZ=0,sepN=0, aliX=0,aliY=0,aliZ=0,aliN=0, cohX=0,cohY=0,cohZ=0,cohN=0;
+      for(const j of nbufA){
+        if(j===i) continue;
+        const dx=px-preyPos[j*3], dy=py-preyPos[j*3+1], dz=pz-preyPos[j*3+2];
+        const d2=dx*dx+dy*dy+dz*dz;
+        if(d2>perc2 || d2<1e-6) continue;
+        if(d2<sepR2){ const d=Math.sqrt(d2); sepX+=dx/d; sepY+=dy/d; sepZ+=dz/d; sepN++; }
+        aliX+=preyVel[j*3]; aliY+=preyVel[j*3+1]; aliZ+=preyVel[j*3+2]; aliN++;
+        cohX+=preyPos[j*3]; cohY+=preyPos[j*3+1]; cohZ+=preyPos[j*3+2]; cohN++;
+      }
+
+      let fx=0,fy=0,fz=0;
+      if(sepN>0){ sepX/=sepN;sepY/=sepN;sepZ/=sepN; let m=Math.hypot(sepX,sepY,sepZ)||1;
+        let dx=sepX/m*ms-preyVel[ix],dy=sepY/m*ms-preyVel[iy],dz=sepZ/m*ms-preyVel[iz];
+        let fm=Math.hypot(dx,dy,dz); if(fm>mf){dx=dx/fm*mf;dy=dy/fm*mf;dz=dz/fm*mf;}
+        fx+=dx*P.sep; fy+=dy*P.sep; fz+=dz*P.sep; }
+      if(aliN>0){ aliX/=aliN;aliY/=aliN;aliZ/=aliN; let m=Math.hypot(aliX,aliY,aliZ)||1;
+        let dx=aliX/m*ms-preyVel[ix],dy=aliY/m*ms-preyVel[iy],dz=aliZ/m*ms-preyVel[iz];
+        let fm=Math.hypot(dx,dy,dz); if(fm>mf){dx=dx/fm*mf;dy=dy/fm*mf;dz=dz/fm*mf;}
+        fx+=dx*P.ali; fy+=dy*P.ali; fz+=dz*P.ali; }
+      if(cohN>0){ cohX/=cohN;cohY/=cohN;cohZ/=cohN; let dx=cohX-px,dy=cohY-py,dz=cohZ-pz;
+        let m=Math.hypot(dx,dy,dz)||1; dx=dx/m*ms-preyVel[ix]; dy=dy/m*ms-preyVel[iy]; dz=dz/m*ms-preyVel[iz];
+        let fm=Math.hypot(dx,dy,dz); if(fm>mf){dx=dx/fm*mf;dy=dy/fm*mf;dz=dz/fm*mf;}
+        fx+=dx*P.coh; fy+=dy*P.coh; fz+=dz*P.coh; }
+
+      // fear: flee from nearby predators, closer = stronger
+      let fleeX=0,fleeY=0,fleeZ=0, closestPredD2=Infinity;
+      if(Npred>0){
+        predHash.near(px,py,pz,P.fearRadius,nbufB);
+        for(const k of nbufB){
+          const dx=px-predPos[k*3], dy=py-predPos[k*3+1], dz=pz-predPos[k*3+2];
+          const d2=dx*dx+dy*dy+dz*dz;
+          if(d2>fear2 || d2<1e-6) continue;
+          const d=Math.sqrt(d2);
+          const w = 1 - d/P.fearRadius; // stronger when close
+          fleeX += (dx/d)*w; fleeY += (dy/d)*w; fleeZ += (dz/d)*w;
+          if(d2<closestPredD2) closestPredD2=d2;
+        }
+      }
+      if(fleeX||fleeY||fleeZ){
+        const m = Math.hypot(fleeX,fleeY,fleeZ)||1;
+        fx += (fleeX/m)*P.fearForce*mf*3;
+        fy += (fleeY/m)*P.fearForce*mf*3;
+        fz += (fleeZ/m)*P.fearForce*mf*3;
+      }
+
+      if(Math.abs(px)>boundsMargin || Math.abs(py)>boundsMargin || Math.abs(pz)>boundsMargin){
+        fx += (-px/b)*mf*3; fy += (-py/b)*mf*3; fz += (-pz/b)*mf*3;
+      }
+      if(attractor){
+        const dx=attractor.x-px, dy=attractor.y-py, dz=attractor.z-pz;
+        const d=Math.hypot(dx,dy,dz)||1;
+        fx += (dx/d)*P.attractForce*0.04; fy += (dy/d)*P.attractForce*0.04; fz += (dz/d)*P.attractForce*0.04;
+      }
+
+      let nvx=preyVel[ix]+fx, nvy=preyVel[iy]+fy, nvz=preyVel[iz]+fz;
+      let effMax = ms;
+      if(P.panic && closestPredD2 < fear2) effMax = ms * (1.6 - 0.6*Math.sqrt(closestPredD2)/P.fearRadius);
+      const sp=Math.hypot(nvx,nvy,nvz);
+      if(sp>effMax){ nvx=nvx/sp*effMax; nvy=nvy/sp*effMax; nvz=nvz/sp*effMax; }
+      const minSp = ms*0.3;
+      if(sp<minSp && sp>1e-5){ nvx=nvx/sp*minSp; nvy=nvy/sp*minSp; nvz=nvz/sp*minSp; }
+      preyVel[ix]=nvx; preyVel[iy]=nvy; preyVel[iz]=nvz;
+      preyPos[ix]+=nvx; preyPos[iy]+=nvy; preyPos[iz]+=nvz;
+    }
+
+    // ---- predators ----
+    const det2 = P.detectRadius*P.detectRadius;
+    const cap2 = P.captureRadius*P.captureRadius;
+    const pms = P.predSpeed, pmf = P.predForce;
+
+    for(let j=0;j<Npred;j++){
+      const jx=j*3, jy=j*3+1, jz=j*3+2;
+      const px=predPos[jx], py=predPos[jy], pz=predPos[jz];
+
+      // find nearest prey within detection radius
+      preyHash.near(px,py,pz,P.detectRadius,nbufA);
+      let bestD2 = det2, bestI = -1;
+      for(const i of nbufA){
+        const dx=preyPos[i*3]-px, dy=preyPos[i*3+1]-py, dz=preyPos[i*3+2]-pz;
+        const d2=dx*dx+dy*dy+dz*dz;
+        if(d2<bestD2){ bestD2=d2; bestI=i; }
+      }
+      predTarget[j]=bestI;
+
+      let fx=0,fy=0,fz=0;
+      if(bestI>=0){
+        // predictive pursuit toward prey's estimated future position
+        const predictT = 12;
+        const tx = preyPos[bestI*3] + preyVel[bestI*3]*predictT;
+        const ty = preyPos[bestI*3+1] + preyVel[bestI*3+1]*predictT;
+        const tz = preyPos[bestI*3+2] + preyVel[bestI*3+2]*predictT;
+        let dx=tx-px, dy=ty-py, dz=tz-pz;
+        const m=Math.hypot(dx,dy,dz)||1;
+        dx=dx/m*pms-predVel[jx]; dy=dy/m*pms-predVel[jy]; dz=dz/m*pms-predVel[jz];
+        const fm=Math.hypot(dx,dy,dz);
+        if(fm>pmf){ dx=dx/fm*pmf; dy=dy/fm*pmf; dz=dz/fm*pmf; }
+        fx+=dx; fy+=dy; fz+=dz;
+
+        // capture check
+        if(bestD2 < cap2){
+          eatenCount++;
+          if(P.respawn) respawnPrey(bestI);
+        }
+      } else {
+        // loose wander when nothing detected: gentle pull toward center
+        fx += (-px/b)*pmf*0.5; fy += (-py/b)*pmf*0.5; fz += (-pz/b)*pmf*0.5;
+      }
+
+      // loose pack cohesion among predators
+      if(Npred>1 && P.predCohesion>0){
+        let cx=0,cy=0,cz=0,cn=0;
+        for(let k=0;k<Npred;k++){
+          if(k===j) continue;
+          cx+=predPos[k*3]; cy+=predPos[k*3+1]; cz+=predPos[k*3+2]; cn++;
+        }
+        if(cn>0){
+          cx/=cn; cy/=cn; cz/=cn;
+          let dx=cx-px, dy=cy-py, dz=cz-pz;
+          const m=Math.hypot(dx,dy,dz)||1;
+          dx=dx/m*pms-predVel[jx]; dy=dy/m*pms-predVel[jy]; dz=dz/m*pms-predVel[jz];
+          const fm=Math.hypot(dx,dy,dz);
+          if(fm>pmf){ dx=dx/fm*pmf; dy=dy/fm*pmf; dz=dz/fm*pmf; }
+          fx += dx*P.predCohesion; fy += dy*P.predCohesion; fz += dz*P.predCohesion;
+        }
+      }
+
+      if(Math.abs(px)>boundsMargin || Math.abs(py)>boundsMargin || Math.abs(pz)>boundsMargin){
+        fx += (-px/b)*pmf*3; fy += (-py/b)*pmf*3; fz += (-pz/b)*pmf*3;
+      }
+
+      let nvx=predVel[jx]+fx, nvy=predVel[jy]+fy, nvz=predVel[jz]+fz;
+      const sp=Math.hypot(nvx,nvy,nvz);
+      if(sp>pms){ nvx=nvx/sp*pms; nvy=nvy/sp*pms; nvz=nvz/sp*pms; }
+      const minSp=pms*0.35;
+      if(sp<minSp && sp>1e-5){ nvx=nvx/sp*minSp; nvy=nvy/sp*minSp; nvz=nvz/sp*minSp; }
+      predVel[jx]=nvx; predVel[jy]=nvy; predVel[jz]=nvz;
+      predPos[jx]+=nvx; predPos[jy]+=nvy; predPos[jz]+=nvz;
+    }
+  }
+
+  const dir = new THREE.Vector3(), quat = new THREE.Quaternion(), fwd = new THREE.Vector3(0,0,1);
+
+  function render3D(){
+    for(let i=0;i<Nprey;i++){
+      const ix=i*3,iy=i*3+1,iz=i*3+2;
+      dummy.position.set(preyPos[ix],preyPos[iy],preyPos[iz]);
+      dir.set(preyVel[ix],preyVel[iy],preyVel[iz]);
+      if(dir.lengthSq()>1e-6){ dir.normalize(); quat.setFromUnitVectors(fwd,dir); dummy.quaternion.copy(quat); }
+      dummy.updateMatrix();
+      preyMesh.setMatrixAt(i, dummy.matrix);
+    }
+    preyMesh.instanceMatrix.needsUpdate = true;
+    preyMesh.count = Nprey;
+
+    for(let j=0;j<Npred;j++){
+      const jx=j*3,jy=j*3+1,jz=j*3+2;
+      dummy.position.set(predPos[jx],predPos[jy],predPos[jz]);
+      dir.set(predVel[jx],predVel[jy],predVel[jz]);
+      if(dir.lengthSq()>1e-6){ dir.normalize(); quat.setFromUnitVectors(fwd,dir); dummy.quaternion.copy(quat); }
+      dummy.updateMatrix();
+      predMesh.setMatrixAt(j, dummy.matrix);
+    }
+    predMesh.instanceMatrix.needsUpdate = true;
+    predMesh.count = Npred;
+  }
+
+  // ---------- camera orbit controls ----------
+  const camState = { theta: Math.PI*0.25, phi: Math.PI*0.35, radius: P.bounds*3.0 };
+  function applyCamera(){
+    const r = camState.radius;
+    camera.position.x = r*Math.sin(camState.phi)*Math.sin(camState.theta);
+    camera.position.y = r*Math.cos(camState.phi);
+    camera.position.z = r*Math.sin(camState.phi)*Math.cos(camState.theta);
+    camera.lookAt(0,0,0);
+  }
+  applyCamera();
+
+  let isDown=false, downX=0, downY=0, moved=false, lastX=0, lastY=0;
+  renderer.domElement.addEventListener('mousedown', e=>{ isDown=true; moved=false; downX=lastX=e.clientX; downY=lastY=e.clientY; });
+  window.addEventListener('mousemove', e=>{
+    if(!isDown) return;
+    const dx=e.clientX-lastX, dy=e.clientY-lastY;
+    if(Math.abs(e.clientX-downX)>3 || Math.abs(e.clientY-downY)>3) moved=true;
+    lastX=e.clientX; lastY=e.clientY;
+    camState.theta -= dx*0.006; camState.phi -= dy*0.006;
+    camState.phi = Math.max(0.05, Math.min(Math.PI-0.05, camState.phi));
+    applyCamera();
+  });
+  window.addEventListener('mouseup', e=>{
+    if(isDown && !moved) placeAttractor(e.clientX, e.clientY);
+    isDown=false;
+  });
+  renderer.domElement.addEventListener('wheel', e=>{
+    e.preventDefault();
+    camState.radius *= (1 + e.deltaY*0.001);
+    camState.radius = Math.max(P.bounds*0.6, Math.min(P.bounds*8, camState.radius));
+    applyCamera();
+  }, {passive:false});
+
+  let touchLast=null, pinchDist=null;
+  renderer.domElement.addEventListener('touchstart', e=>{
+    if(e.touches.length===1) touchLast={x:e.touches[0].clientX,y:e.touches[0].clientY};
+    else if(e.touches.length===2) pinchDist = touchDist(e.touches);
+  }, {passive:true});
+  renderer.domElement.addEventListener('touchmove', e=>{
+    if(e.touches.length===1 && touchLast){
+      const dx=e.touches[0].clientX-touchLast.x, dy=e.touches[0].clientY-touchLast.y;
+      camState.theta -= dx*0.006; camState.phi -= dy*0.006;
+      camState.phi = Math.max(0.05, Math.min(Math.PI-0.05, camState.phi));
+      touchLast={x:e.touches[0].clientX,y:e.touches[0].clientY};
+      applyCamera();
+    } else if(e.touches.length===2){
+      const d=touchDist(e.touches);
+      if(pinchDist){ camState.radius *= (pinchDist/d); camState.radius=Math.max(P.bounds*0.6,Math.min(P.bounds*8,camState.radius)); applyCamera(); }
+      pinchDist=d;
+    }
+  }, {passive:true});
+  renderer.domElement.addEventListener('touchend', ()=>{ touchLast=null; pinchDist=null; });
+  function touchDist(t){ return Math.hypot(t[0].clientX-t[1].clientX, t[0].clientY-t[1].clientY); }
+
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const attractPlane = new THREE.Plane();
+  const planeNormal = new THREE.Vector3();
+  function placeAttractor(clientX, clientY){
+    ndc.x=(clientX/window.innerWidth)*2-1; ndc.y=-(clientY/window.innerHeight)*2+1;
+    raycaster.setFromCamera(ndc, camera);
+    planeNormal.copy(camera.position).normalize();
+    attractPlane.setFromNormalAndCoplanarPoint(planeNormal, new THREE.Vector3(0,0,0));
+    const hit = new THREE.Vector3();
+    if(raycaster.ray.intersectPlane(attractPlane, hit)){
+      const b=P.bounds;
+      hit.x=Math.max(-b,Math.min(b,hit.x)); hit.y=Math.max(-b,Math.min(b,hit.y)); hit.z=Math.max(-b,Math.min(b,hit.z));
+      attractor = hit; attractorMesh.position.copy(hit); attractorMesh.visible = true;
+    }
+  }
+
+  window.addEventListener('keydown', e=>{
+    if(e.code==='Space'){ e.preventDefault(); paused=!paused; $('btnPause').textContent = paused?'Resume':'Pause'; }
+  });
+  window.addEventListener('resize', ()=>{
+    camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ---------- main loop ----------
+  let lastTime=performance.now(), frameCount=0, fpsAccum=0;
+  function animate(now){
+    requestAnimationFrame(animate);
+    const dt=now-lastTime; lastTime=now; frameCount++; fpsAccum+=dt;
+    if(fpsAccum>500){ $('hudFps').textContent = Math.round(frameCount/(fpsAccum/1000)); frameCount=0; fpsAccum=0; }
+    if(!paused){
+      updateSim();
+      render3D();
+      if(P.autoRotate){ camState.theta += 0.0018; applyCamera(); }
+      $('hudPrey').textContent = Nprey;
+      $('hudPred').textContent = Npred;
+      $('hudEaten').textContent = eatenCount;
+    }
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animate);
+
+  // ---------- UI wiring ----------
+  function bindSlider(rangeId, valId, key, fmt){
+    const r=$(rangeId), v=$(valId);
+    r.addEventListener('input', ()=>{ P[key]=parseFloat(r.value); v.textContent = fmt?fmt(P[key]):P[key]; });
+  }
+  bindSlider('rSep','vSep','sep', x=>x.toFixed(2));
+  bindSlider('rAli','vAli','ali', x=>x.toFixed(2));
+  bindSlider('rCoh','vCoh','coh', x=>x.toFixed(2));
+  bindSlider('rPer','vPer','perception', x=>Math.round(x));
+  bindSlider('rSpd','vSpd','maxSpeed', x=>x.toFixed(2));
+  bindSlider('rFor','vFor','maxForce', x=>x.toFixed(3));
+  bindSlider('rFearR','vFearR','fearRadius', x=>Math.round(x));
+  bindSlider('rFearF','vFearF','fearForce', x=>x.toFixed(1));
+
+  bindSlider('rPredSpd','vPredSpd','predSpeed', x=>x.toFixed(2));
+  bindSlider('rPredFor','vPredFor','predForce', x=>x.toFixed(3));
+  bindSlider('rDetect','vDetect','detectRadius', x=>Math.round(x));
+  bindSlider('rCapture','vCapture','captureRadius', x=>x.toFixed(1));
+  bindSlider('rPredCoh','vPredCoh','predCohesion', x=>x.toFixed(2));
+  bindSlider('rAttr','vAttr','attractForce', x=>x.toFixed(2));
+
+  $('rBounds').addEventListener('input', ()=>{ P.bounds=parseFloat($('rBounds').value); $('vBounds').textContent=P.bounds; rebuildBoundsBox(); });
+  $('rCount').addEventListener('input', ()=>{ const n=parseInt($('rCount').value); $('vCount').textContent=n; P.preyCount=n; allocatePrey(n); });
+  $('rPredCount').addEventListener('input', ()=>{ const n=parseInt($('rPredCount').value); $('vPredCount').textContent=n; P.predCount=n; allocatePred(n); });
+
+  $('cBoundsBox').addEventListener('change', e=>{ P.showBoundsBox=e.target.checked; boundsBox.visible=P.showBoundsBox; });
+  $('cAutoRotate').addEventListener('change', e=>{ P.autoRotate=e.target.checked; });
+  $('cPanic').addEventListener('change', e=>{ P.panic=e.target.checked; });
+  $('cRespawn').addEventListener('change', e=>{ P.respawn=e.target.checked; });
+
+  $('btnReset').addEventListener('click', ()=>{ eatenCount=0; allocatePrey(P.preyCount); allocatePred(P.predCount); });
+  $('btnPause').addEventListener('click', ()=>{ paused=!paused; $('btnPause').textContent = paused?'Resume':'Pause'; });
+  $('btnClearAttr').addEventListener('click', ()=>{ attractor=null; attractorMesh.visible=false; });
+  $('toggleBtn').addEventListener('click', ()=>{ $('panel').classList.toggle('open'); });
+
+  function setPreset(sep,ali,coh,per,spd,force,fearR,fearF,predSpd,predFor,det,cap,predCoh){
+    P.sep=sep;P.ali=ali;P.coh=coh;P.perception=per;P.maxSpeed=spd;P.maxForce=force;
+    P.fearRadius=fearR;P.fearForce=fearF;
+    P.predSpeed=predSpd;P.predForce=predFor;P.detectRadius=det;P.captureRadius=cap;P.predCohesion=predCoh;
+
+    $('rSep').value=sep; $('vSep').textContent=sep.toFixed(2);
+    $('rAli').value=ali; $('vAli').textContent=ali.toFixed(2);
+    $('rCoh').value=coh; $('vCoh').textContent=coh.toFixed(2);
+    $('rPer').value=per; $('vPer').textContent=per;
+    $('rSpd').value=spd; $('vSpd').textContent=spd.toFixed(2);
+    $('rFor').value=force; $('vFor').textContent=force.toFixed(3);
+    $('rFearR').value=fearR; $('vFearR').textContent=fearR;
+    $('rFearF').value=fearF; $('vFearF').textContent=fearF.toFixed(1);
+    $('rPredSpd').value=predSpd; $('vPredSpd').textContent=predSpd.toFixed(2);
+    $('rPredFor').value=predFor; $('vPredFor').textContent=predFor.toFixed(3);
+    $('rDetect').value=det; $('vDetect').textContent=det;
+    $('rCapture').value=cap; $('vCapture').textContent=cap.toFixed(1);
+    $('rPredCoh').value=predCoh; $('vPredCoh').textContent=predCoh.toFixed(2);
+  }
+  $('pBalanced').addEventListener('click', ()=> setPreset(1.5,1.0,1.0,26,0.9,0.03, 40,2.2, 1.15,0.045,70,4,0.3));
+  $('pHunt').addEventListener('click', ()=> setPreset(1.8,1.2,1.3,24,0.85,0.028, 55,3.0, 1.4,0.06,95,5,0.8));
+  $('pSwarm').addEventListener('click', ()=> setPreset(2.4,1.6,2.0,22,1.1,0.04, 60,4.0, 1.0,0.035,60,3,0.15));
+}
+</script>
+</body>
+</html>
