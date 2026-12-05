@@ -1,5 +1,7 @@
 # Flock Simulator 3D
 
+Play live at  https://droogia.github.io/flock-simulator-3d/
+
 Boids flocking in 3D, rendered with [Three.js](https://threejs.org/). Each version is a single self-contained HTML file, so there is no build step. Open one in a browser.
 
 Three.js r128 is loaded from cdnjs, so you need an internet connection the first time you open a file.
@@ -50,4 +52,4 @@ For the 2D version, see [flock-simulator](https://github.com/droogia/flock-simul
 
 ## Running
 
-Clone or download the repo and open either HTML file in a modern browser with WebGL support.
+Use the live link above, or clone or download the repo and open `index.html` (a launcher for both versions) or either HTML file directly in a modern browser with WebGL support.
